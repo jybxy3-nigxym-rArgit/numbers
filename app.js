@@ -1032,8 +1032,9 @@ route('GET', '/admin', async (ctx) => {
   const data = {};
   const q = str(ctx.query.q, 40).trim();
   const page = Math.max(1, parseInt(ctx.query.page, 10) || 1);
-  const opts = { q, limit: ADMIN_PAGE, offset: (page - 1) * ADMIN_PAGE };
-  Object.assign(data, { q, page });
+  const liked = ctx.query.liked === '1';
+  const opts = { q, limit: ADMIN_PAGE, offset: (page - 1) * ADMIN_PAGE, liked };
+  Object.assign(data, { q, page, liked });
   if (tab === 'stats') data.stats = await ctx.store.adminStats();
   else if (tab === 'users') {
     const r = await ctx.store.adminUsers(opts);

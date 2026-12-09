@@ -1595,13 +1595,15 @@ function adminPage(ctx, tab, data) {
         <input type="hidden" name="tab" value="${esc(tab)}">
         <input name="q" type="search" value="${esc(q)}" maxlength="40" dir="auto" placeholder="${esc(t(tab === 'users' ? 'a_search_users' : 'a_search_ph'))}" aria-label="${esc(t('a_search'))}">
         <button class="btn btn-small" type="submit">${esc(t('search'))}</button>
-        ${q ? `<a class="btn btn-ghost btn-small" href="/admin?tab=${esc(tab)}">${esc(t('clear'))}</a>` : ''}
+        ${data.liked ? '<input type="hidden" name="liked" value="1">' : ''}
+        ${q ? `<a class="btn btn-ghost btn-small" href="/admin${qs({ tab, liked: data.liked ? '1' : '' })}">${esc(t('clear'))}</a>` : ''}
       </form>
+      ${tab !== 'users' ? `<p class="adm-likes-btn"><a class="btn ${data.liked ? '' : 'btn-ghost'} btn-small" href="/admin${qs({ tab, q, liked: data.liked ? '' : '1' })}"${data.liked ? ' aria-current="true"' : ''}>${esc(t(data.liked ? 'a_liked_off' : 'a_liked_btn'))}</a></p>` : ''}
       <p class="hint-line">${esc(t('a_found', { n: formatPrice(data.total || 0) }))}</p>`
     : '';
   const pg = data.page || 1;
   const lf = tab === 'log' && data.f ? { q: data.f.q, actor: data.f.actor, action: data.f.action, from: data.f.from, to: data.f.to, sort: data.f.sort === 'when' ? '' : data.f.sort, dir: data.f.dir === 'desc' ? '' : data.f.dir } : { q };
-  const pageHref = (p2) => `/admin${qs({ tab, ...lf, page: p2 > 1 ? p2 : '' })}`;
+  const pageHref = (p2) => `/admin${qs({ tab, ...lf, liked: data.liked ? '1' : '', page: p2 > 1 ? p2 : '' })}`;
   const pager =
     (searchable || tab === 'log') && data.pages > 1
       ? `<nav class="pager" aria-label="Pages">

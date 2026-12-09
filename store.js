@@ -793,9 +793,12 @@ function createStore(d) {
 
   // `q` searches by number (digits) or by advertiser name (text). Pages keep the admin screens light.
   const likeSafe = (x) => String(x).replace(/[%_\\]/g, ' ').trim();
-  async function adminListings(tab, { q = '', limit = 40, offset = 0 } = {}) {
+  async function adminListings(tab, { q = '', limit = 40, offset = 0, liked = false } = {}) {
     const where = ['1=1'];
     const params = [];
+    // "Liked" view: only ads somebody hearted, the most liked first.
+    const LIKES_SQL = '(SELECT COUNT(*) FROM listing_likes k WHERE k.listing_id = l.id)';
+    if (liked) where.push(`EXISTS (SELECT 1 FROM listing_likes k WHERE k.listing_id = l.id)`);
     if (tab === 'pending') where.push("l.status = 'pending'");
     else if (tab === 'reported') where.push(`((l.status = 'hidden' AND l.hidden_by >= 0) OR ${REPORT_COUNT_SQL} > 0)`);
     else if (tab === 'sold') where.push("l.status = 'sold'");
@@ -816,7 +819,7 @@ function createStore(d) {
                      u.is_admin AS seller_is_admin, u.role AS seller_role, u.verified AS seller_verified, (u.featured_until != '' AND u.featured_until > datetime('now')) AS member_feat, ${REPORT_COUNT_SQL} AS report_count
               FROM listings l JOIN users u ON u.id = l.user_id
               WHERE ${w}
-              ORDER BY l.pinned DESC, (l.featured = 1 OR (u.featured_until != '' AND u.featured_until > datetime('now'))) DESC, l.created_at DESC, l.id DESC LIMIT ? OFFSET ?`,
+              ORDER BY ${liked ? LIKES_SQL + ' DESC, l.created_at DESC, l.id DESC' : "l.pinned DESC, (l.featured = 1 OR (u.featured_until != '' AND u.featured_until > datetime('now'))) DESC, l.created_at DESC, l.id DESC"} LIMIT ? OFFSET ?`,
         params: [...params, limit, offset],
       },
     ]);

@@ -869,9 +869,15 @@ async function main() {
     check('the admin sees who liked each number', likeAdm.includes('adm-likes') && likeAdm.includes(`/admin/u/${fanId}`));
     check('the admin list shows the date and time of the ad', /class="adm-time" dir="ltr">\d{4}-\d\d-\d\d \d{1,2}:\d\d (?:AM|PM|[صم])</.test(likeAdm));
     check('public cards show the date and time of the ad', /class="p-age"><bdi dir="ltr">\d{4}-\d\d-\d\d \d{1,2}:\d\d (?:AM|PM|[صم])</.test((await anon.get('/')).text));
+    {
+      const lk = (await admin.get('/admin?tab=all&liked=1')).text;
+      check('admin liked button lists only liked ads', lk.includes('adm-likes-btn') && lk.includes(`/n/${rid1}"`) && lk.includes('adm-likes"'));
+      check('liked view keeps the flag in the search and pager', lk.includes('name="liked" value="1"'));
+    }
     await fan.post(`/n/${rid1}/like`, { next: '/' });
     check('a second tap removes the like', !(await fan.get('/n/' + rid1)).text.includes('like-n'));
-    check('a removed like leaves the admin list', !(await admin.get('/admin?tab=all')).text.includes('adm-likes'));
+    check('a removed like leaves the admin list', !(await admin.get('/admin?tab=all')).text.includes('adm-likes"'));
+    check('liked view is empty when no ad has a like', !(await admin.get('/admin?tab=all&liked=1')).text.includes(`/n/${rid1}"`));
     await rare.post(`/n/${rid1}/like`, { next: '/' });
     check('nobody can like their own number', !(await rare.get('/n/' + rid1)).text.includes(`action="/n/${rid1}/like"`) && (await anon.get('/n/' + rid1)).text.includes('href="/login"') && !(await admin.get('/admin?tab=all')).text.includes('Rare</a> <bdi'));
     {
