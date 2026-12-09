@@ -871,7 +871,7 @@ async function main() {
     check('public cards show the date and time of the ad', /class="p-age"><bdi dir="ltr">\d{4}-\d\d-\d\d \d{1,2}:\d\d (?:AM|PM|[صم])</.test((await anon.get('/')).text));
     {
       const lk = (await admin.get('/admin?tab=all&liked=1')).text;
-      check('admin liked button lists only liked ads', lk.includes('adm-likes-btn') && lk.includes(`/n/${rid1}"`) && lk.includes('adm-likes"'));
+      check('admin liked button lists only liked ads', lk.includes('adm-likes-chip on') && lk.includes(`/n/${rid1}"`) && lk.includes('adm-likes"'));
       check('liked view keeps the flag in the search and pager', lk.includes('name="liked" value="1"'));
     }
     await fan.post(`/n/${rid1}/like`, { next: '/' });

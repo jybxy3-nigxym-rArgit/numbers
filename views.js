@@ -1429,17 +1429,20 @@ function adminPage(ctx, tab, data) {
     ['log', t('a_log')],
   ];
   const lbl = Object.fromEntries(allTabs);
-  const tl = (k) => `<a href="/admin?tab=${k}"${tab === k ? ' aria-current="page"' : ''}>${esc(lbl[k])}${k === 'ratings' && ctx.alertsRatings ? ` <span class="alert-dot">${esc(ctx.alertsRatings)}</span>` : ''}</a>`;
+  const ratingDot = ctx.alertsRatings ? ` <span class="alert-dot">${esc(ctx.alertsRatings)}</span>` : '';
+  const chev = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+  // Sections: one slim bar, the pages of the open section underneath, and the rarely used tools in a menu.
+  const sections = senior
+    ? [['stats', t('a_stats'), ['stats']], ['ads', t('a_grp_ads'), ['pending', 'review', 'reported', 'all', 'sold', 'ratings']], ['members', t('a_grp_members'), ['users', 'blocked']]]
+    : [['ads', t('a_grp_ads'), ['pending', 'reported', 'all', 'sold', 'ratings']], ['members', t('a_grp_members'), ['users']]];
+  const openSec = sections.find((x) => x[2].includes(tab));
+  const secBar = sections.map(([k, label, tabs]) => `<a href="/admin?tab=${tabs[0]}"${openSec && openSec[0] === k ? ' aria-current="page"' : ''}>${esc(label)}${k === 'ads' ? ratingDot : ''}</a>`).join('');
+  const subBar = openSec && openSec[2].length > 1 ? `<div class="adm-sub">${openSec[2].map((k) => `<a href="/admin?tab=${k}"${tab === k ? ' aria-current="page"' : ''}>${esc(lbl[k])}${k === 'ratings' ? ratingDot : ''}</a>`).join('')}</div>` : '';
   const pl = (href, label) => `<a href="${href}">${esc(label)}</a>`;
-  const grp = (title, links) => `<div class="adm-group"><span class="adm-label">${esc(title)}</span><div class="adm-links">${links.join('')}</div></div>`;
-  const tabNav = `<nav class="adm-nav" aria-label="Admin">${
-    senior
-      ? grp(t('a_grp_general'), [tl('stats'), tl('log')]) +
-        grp(t('a_grp_ads'), [tl('pending'), tl('review'), tl('reported'), tl('all'), tl('sold'), tl('ratings')]) +
-        grp(t('a_grp_members'), [tl('users'), tl('blocked')]) +
-        grp(t('a_grp_tools'), [pl('/admin/import', t('a_import')), pl('/admin/sync', t('a_sync')), pl('/admin/banner', t('a_banner')), pl('/admin/export/numbers.csv', t('a_export_numbers')), pl('/admin/export/users.csv', t('a_export_users')), pl('/admin/export/sold.csv', t('export_sold'))].concat(rank >= 3 ? [pl('/admin/export/backup.json', t('a_backup'))] : []))
-      : grp(t('admin'), [tl('pending'), tl('reported'), tl('all'), tl('sold'), tl('ratings'), tl('users')])
-  }</nav>`;
+  const toolsMenu = senior
+    ? `<details class="adm-tools"><summary${tab === 'log' ? ' aria-current="page"' : ''}>${esc(t('a_grp_tools'))} ${chev}</summary><div class="adm-menu">${pl('/admin?tab=log', t('a_log'))}${pl('/admin/import', t('a_import'))}${pl('/admin/sync', t('a_sync'))}${pl('/admin/banner', t('a_banner'))}<hr>${pl('/admin/export/numbers.csv', t('a_export_numbers'))}${pl('/admin/export/users.csv', t('a_export_users'))}${pl('/admin/export/sold.csv', t('export_sold'))}${rank >= 3 ? pl('/admin/export/backup.json', t('a_backup')) : ''}</div></details>`
+    : '';
+  const tabNav = `<nav class="adm-nav" aria-label="Admin"><div class="adm-sec">${secBar}<span class="adm-sp"></span>${toolsMenu}</div>${subBar}</nav>`;
 
   const roleLabel = (u) => (u.is_admin ? t('role_owner') : u.role === 'super' ? t('role_super') : u.role === 'mod' ? t('role_mod') : t('role_user'));
   const roleBadge = (u) => `<span class="badge ${u.is_admin || u.role === 'super' || u.role === 'mod' ? 'badge-pin' : ''}">${esc(roleLabel(u))}</span>`;
@@ -1597,8 +1600,8 @@ function adminPage(ctx, tab, data) {
         <button class="btn btn-small" type="submit">${esc(t('search'))}</button>
         ${data.liked ? '<input type="hidden" name="liked" value="1">' : ''}
         ${q ? `<a class="btn btn-ghost btn-small" href="/admin${qs({ tab, liked: data.liked ? '1' : '' })}">${esc(t('clear'))}</a>` : ''}
+        ${tab !== 'users' ? `<a class="adm-likes-chip${data.liked ? ' on' : ''}" href="/admin${qs({ tab, q, liked: data.liked ? '' : '1' })}" title="${esc(t('a_liked_title'))}"${data.liked ? ' aria-current="true"' : ''}>${ICON.heart}${esc(t('a_liked_btn'))}</a>` : ''}
       </form>
-      ${tab !== 'users' ? `<p class="adm-likes-btn"><a class="btn ${data.liked ? '' : 'btn-ghost'} btn-small" href="/admin${qs({ tab, q, liked: data.liked ? '' : '1' })}"${data.liked ? ' aria-current="true"' : ''}>${esc(t(data.liked ? 'a_liked_off' : 'a_liked_btn'))}</a></p>` : ''}
       <p class="hint-line">${esc(t('a_found', { n: formatPrice(data.total || 0) }))}</p>`
     : '';
   const pg = data.page || 1;
