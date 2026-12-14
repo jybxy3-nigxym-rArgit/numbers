@@ -167,6 +167,30 @@ function sqliteDriver(db, counter) {
   const tagged = db9.prepare('SELECT pats FROM listings WHERE id = 1').get().pats;
   check('stored ads get the new tags after the update', tagged.includes(' triple_triple ') && tagged === util.patternTags('0533367000'), tagged);
 
+  // ---- Read savings: blocked-members index, saved counts, edge cache keys ----
+  const planOf = db9.prepare("EXPLAIN QUERY PLAN SELECT COUNT(*) FROM listings l WHERE l.status = 'active' AND l.user_id NOT IN (SELECT id FROM users WHERE banned = 1 OR suspended > 0)").all().map((r) => r.detail).join(' | ');
+  check('the blocked-members check uses its small index, not a scan of all members', planOf.includes('idx_users_blocked'), planOf);
+  const cnt9 = { n: 0 };
+  const stC = createStore(sqliteDriver(db9, cnt9));
+  await stC.landingCounts();
+  const countsReads1 = cnt9.n;
+  const stC2 = createStore(sqliteDriver(db9, cnt9)); // a second server instance, as on Cloudflare
+  const again = await stC2.landingCounts();
+  check('a new server instance reuses the counts saved in the database (1 query instead of 6)', cnt9.n - countsReads1 <= 2 && again.total === 1, cnt9.n - countsReads1);
+
+  const edge = require('../edgecache');
+  const rq = (url, cookie) => new Request(url, { headers: cookie ? { cookie } : {} });
+  check('edge: a plain public page has a cache key', !!edge.keyFor(rq('https://x.test/network/stc')));
+  check('edge: tracking parameters do not make a new entry', edge.keyFor(rq('https://x.test/?ttclid=abc&utm_source=tt')) === edge.keyFor(rq('https://x.test/')));
+  check('edge: filters do make a new entry', edge.keyFor(rq('https://x.test/?q=0555')) !== edge.keyFor(rq('https://x.test/')));
+  check('edge: a logged-in visitor is never cached', edge.keyFor(rq('https://x.test/', 'sid=abc.def')) === '');
+  check('edge: dark mode and light mode are separate entries', edge.keyFor(rq('https://x.test/', 'theme=dark')) !== edge.keyFor(rq('https://x.test/')));
+  check('edge: private pages are never cached', ['/admin', '/my', '/login', '/post', '/n/5', '/password'].every((p) => edge.keyFor(rq('https://x.test' + p)) === ''));
+  check('edge: only GET is cached', edge.keyFor(new Request('https://x.test/', { method: 'POST' })) === '');
+  const okRes = new Response('x', { status: 200, headers: { 'content-type': 'text/html' } });
+  const cookieRes = new Response('x', { status: 200, headers: { 'content-type': 'text/html', 'set-cookie': 'sid=1' } });
+  check('edge: a page that sets a cookie is not stored', edge.storable(okRes) && !edge.storable(cookieRes) && !edge.storable(new Response('x', { status: 500 })));
+
   if (failures) { console.log(failures + ' check(s) failed'); process.exit(1); }
   console.log('\nAll checks passed');
 })().catch((e) => { console.error(e); process.exit(1); });

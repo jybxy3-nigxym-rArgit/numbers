@@ -188,9 +188,12 @@ async function buildContext(request, url, ip, store, waitUntil) {
   const secret = await store.getSecret();
   let session = await readSession(request, secret);
   let dirty = false;
+  let fresh = false;
   if (!session) {
+    // A brand-new visitor gets a cookie only when the page needs it (a form with its security token, a message, a login),
+    // so plain public pages carry no cookie and can be reused from Cloudflare's cache.
     session = newSession();
-    dirty = true;
+    fresh = true;
   }
   if (session.lang !== 'ar' && session.lang !== 'en') {
     session.lang = 'ar';
@@ -221,6 +224,20 @@ async function buildContext(request, url, ip, store, waitUntil) {
     theme: cookies.theme === 'dark' ? 'dark' : 'light',
     ack: cookies.ack === '1',
   });
+  if (fresh) {
+    let token = session.csrf;
+    Object.defineProperty(ctx, 'csrf', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        ctx.dirty = true; // the token is being used by this page, so the visitor must keep it
+        return token;
+      },
+      set(v) {
+        token = v;
+      },
+    });
+  }
   // The moving banner under the header: what the owner wrote, for visitors and/or members.
   if (request.method === 'GET') {
     ctx.ann = util.pickAnnouncements(await annRaw(store), !!user, session.lang);
@@ -1569,7 +1586,7 @@ route('GET', '/robots.txt', (ctx) => {
     ctx,
     200,
     'text/plain; charset=utf-8',
-    `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /my\nDisallow: /password\nDisallow: /post\nDisallow: /login\nDisallow: /register\nDisallow: /lang/\nDisallow: /theme/\nDisallow: /ack\nDisallow: /webhook/\n\nSitemap: ${ctx.base}/sitemap.xml\n`,
+    `# Crawlers that only copy the site (no search traffic) are kept out; every page read costs free database quota.\nUser-agent: Bytespider\nDisallow: /\n\nUser-agent: AhrefsBot\nDisallow: /\n\nUser-agent: SemrushBot\nDisallow: /\n\nUser-agent: MJ12bot\nDisallow: /\n\nUser-agent: DotBot\nDisallow: /\n\nUser-agent: PetalBot\nDisallow: /\n\nUser-agent: DataForSeoBot\nDisallow: /\n\nUser-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /my\nDisallow: /password\nDisallow: /post\nDisallow: /login\nDisallow: /register\nDisallow: /lang/\nDisallow: /theme/\nDisallow: /ack\nDisallow: /webhook/\n\nSitemap: ${ctx.base}/sitemap.xml\n`,
     { 'Cache-Control': 'public, max-age=3600' }
   );
 });

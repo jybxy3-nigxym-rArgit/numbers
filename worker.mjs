@@ -6,6 +6,7 @@ import config from './config.js';
 import app from './app.js';
 import d1 from './d1.js';
 import sheetfeed from './sheetfeed.js';
+import edge from './edgecache.js';
 
 export default {
   // Cloudflare cron (see wrangler.jsonc, every hour): refresh verified advertisers' ads, one old owner ad, and remove year-old ads.
@@ -21,11 +22,40 @@ export default {
 
   async fetch(request, env, execCtx) {
     config.apply(env);
+    // Public pages for visitors with no login: answered from Cloudflare's cache when a copy is less than a few minutes old.
+    const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null;
+    const key = cache ? edge.keyFor(request) : '';
+    let cacheReq = null;
+    if (key) {
+      try {
+        cacheReq = new Request(key);
+        const hit = await cache.match(cacheReq);
+        if (hit) {
+          const out = new Response(hit.body, hit);
+          out.headers.set('Cache-Control', 'private, no-cache'); // browsers must not keep it; only Cloudflare's copy is reused
+          out.headers.set('X-Edge', 'hit');
+          return out;
+        }
+      } catch {
+        cacheReq = null;
+      }
+    }
     const store = d1.storeFor(env.DB);
-    return app.handle(request, {
+    const response = await app.handle(request, {
       store,
       ip: request.headers.get('cf-connecting-ip') || 'unknown',
       waitUntil: execCtx && execCtx.waitUntil ? (p) => execCtx.waitUntil(p) : undefined,
     });
+    if (cacheReq && edge.storable(response)) {
+      try {
+        const copy = new Response(response.clone().body, response);
+        copy.headers.set('Cache-Control', `public, max-age=${edge.TTL_SECONDS}`);
+        copy.headers.delete('Vary'); // the key already separates the cookies that matter
+        if (execCtx && execCtx.waitUntil) execCtx.waitUntil(cache.put(cacheReq, copy).catch(() => {}));
+      } catch {
+        /* caching is only an optimisation */
+      }
+    }
+    return response;
   },
 };

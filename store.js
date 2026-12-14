@@ -116,6 +116,10 @@ const LISTING_SELECT = `
 
 // Ads of banned or suspended members stay out of every public list.
 const VISIBLE_SELLER = 'l.user_id NOT IN (SELECT id FROM users WHERE banned = 1 OR suspended > 0)';
+// A tiny index holding only the blocked members, so that sub-query reads those few rows instead of scanning the whole users table on every page.
+// (Created after the columns exist; the WHERE text must match VISIBLE_SELLER exactly for SQLite to use it.)
+const COUNTS_SAVED_MS = 10 * 60 * 1000;
+const BLOCKED_INDEX = 'CREATE INDEX IF NOT EXISTS idx_users_blocked ON users(id) WHERE banned = 1 OR suspended > 0';
 
 const REPORT_COUNT_SQL = '(SELECT COUNT(*) FROM reports r WHERE r.listing_id = l.id)';
 
@@ -128,9 +132,11 @@ function createStore(d) {
   // Search results (public ads only) are kept for a few seconds per server, so a crowd opening the same page does not make the
   // database read the whole ads table again for every visitor. Any write that calls dropCounts() clears them at once.
   const searchCache = new Map();
+  let countsDroppedAt = 0; // a copy of the counts saved in the database before this moment is no longer trusted by this server
   const dropCounts = () => {
     searchCache.clear();
     countsCache = null;
+    countsDroppedAt = Date.now();
   };
 
   // Creates the tables if they are missing and promotes the admin phone. Runs once per process.
@@ -146,7 +152,7 @@ function createStore(d) {
     if (isReady) return;
     // The tables and columns are checked in full only when this code's schema changed (a short signature is kept in the database).
     // Otherwise a new server instance costs 2 queries instead of about 25, which matters when many visitors arrive at once.
-    const sig = sigOf(SCHEMA.join('\n') + ready.toString() + TAGS_VERSION + PATTERN_LIST.join(','));
+    const sig = sigOf(SCHEMA.join('\n') + ready.toString() + TAGS_VERSION + PATTERN_LIST.join(',') + BLOCKED_INDEX);
     let upToDate = false;
     try {
       const row = await d.first("SELECT v FROM meta WHERE k = 'schema_sig'");
@@ -173,6 +179,7 @@ function createStore(d) {
     if (!ucols.includes('ad_limit')) await addCol('users', 'ad_limit', 'INTEGER NOT NULL DEFAULT 0');
     if (!ucols.includes('banned_rank')) await addCol('users', 'banned_rank', 'INTEGER NOT NULL DEFAULT 0');
     if (!ucols.includes('note')) await addCol('users', 'note', "TEXT NOT NULL DEFAULT ''");
+    await d.run(BLOCKED_INDEX);
     if (!cols.includes('hidden_by')) await addCol('listings', 'hidden_by', 'INTEGER NOT NULL DEFAULT 0');
     if (!cols.includes('sold_at')) await addCol('listings', 'sold_at', "TEXT NOT NULL DEFAULT ''");
     if (!cols.includes('renewed_at')) await addCol('listings', 'renewed_at', "TEXT NOT NULL DEFAULT ''");
@@ -995,6 +1002,21 @@ function createStore(d) {
   // How many live ads each network, city and price ceiling has (for landing pages, links and the sitemap).
   async function landingCounts() {
     if (countsCache && Date.now() - countsCache.at < 60000) return countsCache.value;
+    // The counts are also kept in the database for 10 minutes. Counting them means reading the whole ads table about 7 times,
+    // so without this every new server instance (and on Cloudflare there are many) repeated that work for each crowd of visitors.
+    await ready();
+    try {
+      const saved = await d.first("SELECT v FROM meta WHERE k = 'landing_counts'");
+      if (saved) {
+        const p = JSON.parse(saved.v);
+        if (p && p.value && p.at > countsDroppedAt && Date.now() - p.at < COUNTS_SAVED_MS) {
+          countsCache = { at: Date.now(), value: p.value };
+          return p.value;
+        }
+      }
+    } catch {
+      /* a missing or damaged copy only means counting again */
+    }
     const unders = UNDER_PRICES.map((n) => `SUM(CASE WHEN price IS NOT NULL AND price <= ${Number(n)} THEN 1 ELSE 0 END) AS u${Number(n)}`).join(', ');
     const rs = await d.batch([
       { sql: `SELECT network AS k, COUNT(*) AS c FROM listings l WHERE status = 'active' AND ${VISIBLE_SELLER} GROUP BY network`, params: [] },
@@ -1017,6 +1039,7 @@ function createStore(d) {
       latest: (rs[4].rows[0] || {}).latest || '',
     };
     countsCache = { at: Date.now(), value };
+    await d.run('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', ['landing_counts', JSON.stringify({ at: Date.now(), value })]).catch(() => {});
     return value;
   }
 

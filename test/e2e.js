@@ -260,6 +260,16 @@ async function main() {
     check('seller reporting own ad is ignored', (await anon.get('/n/2')).status === 200);
 
     console.log('\nAdmin');
+    {
+      const anon = new HttpClient(base);
+      const h = await anon.get('/');
+      const sm = await anon.get('/network/stc');
+      check('a first visit to a public page sets no cookie (so it can be cached)', !h.headers.get('set-cookie') && !sm.headers.get('set-cookie') && Object.keys(anon.jar).length === 0, h.headers.get('set-cookie'));
+      const rg = await anon.get('/register');
+      check('a page with a form still gives the visitor a cookie and token', /name="_csrf" value="[^"]+"/.test(rg.text));
+      const rb = await anon.get('/robots.txt');
+      check('robots keeps copy-only crawlers out', rb.text.includes('User-agent: Bytespider') && rb.text.includes('User-agent: *'));
+    }
     check('non-admin cannot open admin', (await b.get('/admin')).status === 404);
     const admin = await newClient(base);
     r = await register(admin, 'Owner', '0500000001');
